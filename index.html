@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>无限授权：你点过的那一下，可能一直开着</title>
+<meta name="description" content="基于以太坊 40 个区块、12,574 条日志的授权风险分析：6% 的授权是全开的，18.6% 是撤销。附自查与撤销方法。">
+<style>
+:root{--ink:#16181d;--dim:#5b616e;--line:#e6e2da;--bg:#fbfaf7;--accent:#0b6b53}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.85 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+main{max-width:720px;margin:0 auto;padding:56px 22px 96px}
+h1{font-size:30px;line-height:1.35;margin:0 0 8px;letter-spacing:-.4px}
+.sub{color:var(--dim);font-size:14px;margin-bottom:40px}
+h2{font-size:20px;margin:44px 0 12px;padding-top:18px;border-top:1px solid var(--line)}
+p{margin:0 0 16px}
+.lead{font-weight:600;font-size:18px;background:#fff;border-left:3px solid var(--accent);padding:12px 16px;margin:20px 0}
+ul{margin:0 0 18px;padding-left:22px}li{margin:6px 0}
+table{width:100%;border-collapse:collapse;margin:14px 0 20px;font-size:15px;background:#fff}
+th,td{border:1px solid var(--line);padding:9px 11px;text-align:left}
+th{background:#f3f0e9;font-weight:600}
+code{background:#f1eee7;padding:1px 5px;border-radius:3px;font-size:14px}
+blockquote{margin:16px 0;padding:10px 16px;background:#fff;border-left:3px solid var(--line);color:var(--dim)}
+footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);color:var(--dim);font-size:14px}
+a{color:var(--accent)}
+@media(max-width:520px){body{font-size:16px}main{padding:32px 16px 64px}h1{font-size:25px}}
+</style></head><body><main>
+<h1>无限授权：你点过的那一下，可能一直开着</h1>
+<div class="sub">以太坊 40 个区块 · 12,574 条日志 · 2026-12-11</div>
+<h2>先说结论</h2>
+<ul>
+<li>以太坊上，每 16 次代币授权里，大约有 1 次是&quot;无限额&quot;——等于把这种币的全部余额交给对方随时划走。</li>
+<li>好消息是，撤销的人比想象中多：18.6% 的授权是&quot;归零&quot;操作，说明不少人已经在做这件事。</li>
+<li>坏消息是，风险高度集中：无限授权里，前 5 个合约吃掉 42%。这些是交易所路由、聚合器这类基础设施，一旦出问题，不是一个人的事。</li>
+</ul>
+<p>下面这套数字来自我自己扫的链上数据，方法写在文末，可以复现。</p>
+<p>---</p>
+<h2>一、无限授权是什么</h2>
+<p>你在钱包里点 &quot;Approve&quot;，本质是签一张条子：<strong>允许某个合约，从我这里最多拿走多少个某代币</strong>。</p>
+<p>正规写法是写具体数字，比如&quot;最多 100 USDC&quot;。但很多网站会直接让你签 <code>2^256 - 1</code>——一个比宇宙原子数还大的数。</p>
+<p>翻译成人话：<strong>不限额，随时能划，划几次都行。</strong></p>
+<p>打个比方。你进小区，物业给你一张门禁卡：</p>
+<ul>
+<li>有时限的授权 = 访客卡，今晚十二点失效。</li>
+<li>无限授权 = 把你家钥匙配了一把给对方，而且没写归还日期。</li>
+</ul>
+<p>对方是好人的时候，这没什么。问题是你不确定对方永远不出事——合约可能被黑，前端可能被换，团队可能跑路，域名可能被劫持。钥匙在别人手里，你能做的只有一件事：<strong>去把钥匙收回来</strong>。</p>
+<p>---</p>
+<h2>二、我扫到的三个数字</h2>
+<p>样本：以太坊 40 个连续区块（26592643–26592682），USDT、USDC、DAI、WETH、WBTC 五个主流代币的授权和转账事件，共 12,574 条日志。</p>
+<table><thead><tr><th>指标</th><th>数值</th></tr></thead><tbody>
+<tr><td>授权总数</td><td>865</td></tr>
+<tr><td>真正无限（2^256-1）</td><td>52（6.0%）</td></tr>
+<tr><td>归零撤销</td><td>161（18.6%）</td></tr>
+<tr><td>无限授权按代币</td><td>WETH 11% &gt; USDC 6% &gt; USDT 6% &gt; DAI 4% &gt; WBTC 0%</td></tr>
+</tbody></table>
+<p>三个读法：</p>
+<p><strong>第一，6% 是&quot;敞口&quot;，不是&quot;受害率&quot;。</strong> 它说的是这一小段时间里，新签出去的授权里有 6% 是全开的。绝大多数无限授权一辈子不会出事，但只要中一次，损失就是那个币的全部余额。</p>
+<p><strong>第二，撤销比例 18.6% 说明习惯正在形成。</strong> 每五次授权操作里就有一次是归零——这不是小众行为，是很多人已经养成了&quot;用完就撤&quot;。</p>
+<p><strong>第三，前 5 个被授权方吃掉 42% 的无限授权。</strong> 这是最值得注意的一条。无限授权不是均匀散落在几千个野鸡合约上，而是集中在少数几个天天被用的基础设施地址（DEX 路由、聚合器、Permit2 这类）。这意味着两件事：日常用它们，风险其实是&quot;系统性&quot;的；而散户真正的风险敞口，往往来自那些<strong>你再也没打开过的小网站</strong>。</p>
+<p>---</p>
+<h2>三、为什么几乎所有人都会点</h2>
+<p>因为省 gas。</p>
+<p>写具体额度，每次改额度都要再花一笔 gas；写无限额，一次签完，以后随便用。产品经理当然选后者，用户也乐意——反正当下是免费的。</p>
+<p>于是形成一种很隐蔽的状态：<strong>你不是&quot;授权过&quot;，你是&quot;一直开着&quot;。</strong></p>
+<p>而人对&quot;一直开着&quot;是没有记忆的。三个月后你只会记得&quot;我用过那个站&quot;，不会记得自己签过一张没有上限的条子。</p>
+<p>---</p>
+<h2>四、撤销只要三分钟</h2>
+<p>按顺序做，从最省事的开始：</p>
+<p>1. <strong>钱包自带的授权面板</strong>。Rabby 这类钱包直接有 &quot;Approvals&quot; 页，按链列出所有授权，能一键撤销。</p>
+<p>2. <strong>revoke.cash</strong>。连钱包，选择网络，列表里每一行都是&quot;某代币 → 某合约&quot;。点 Revoke，签一笔交易，几美元 gas 以内。</p>
+<p>3. <strong>区块浏览器</strong>。Etherscan 上搜自己的地址，Token Approvals 一栏能看到同样的列表，操作方式和上面一致。</p>
+<p>三个提醒：</p>
+<ul>
+<li>**撤销要花 gas**，所以不要一次撤几十个没用的；优先撤&quot;大额代币 + 不认识的合约&quot;。</li>
+<li>**优先撤 USDT、USDC、WETH**。这三个币占日常资金最多，也最常被无限授权。</li>
+<li>**别在同一个钱包里放全部资产**。日常交互用一个只放零花钱的钱包，大额放另一个（最好硬件），这是最省心的一层隔离。</li>
+</ul>
+<p>---</p>
+<h2>五、0 值转账和地址投毒</h2>
+<p>另一个常被说起的手法叫&quot;地址投毒&quot;：骗子给目标转 0 个币或极小额的币，让这个地址出现在你的交易历史里，赌你下次复制地址时复制错，把钱转给外观几乎一样的假地址。</p>
+<p>我这批数据里，0 值转账占了 1.72%（201 笔）——听起来像投毒的证据，但<strong>不是</strong>。</p>
+<p>0 值转账绝大多数是合约在记账、空投在索引、内部在划转，属于链上常态。真正跟投毒相关的信号是&quot;地址长得像&quot;，而不是&quot;金额是零&quot;。</p>
+<p>这里要老实交代一个我自己的错误。第一版统计我得出&quot;相似前缀出现率提升了 163 倍&quot;，看着像实锤。抽几条样本打出来一看，73 例全是 <code>0x0000…</code> 开头的地址——那是桥和路由合约的地址格式，天然前几位一样，跟投毒毫无关系。把这类 vanity 地址剔掉之后，相似数从 73 掉到 1，结论直接翻转。</p>
+<p>所以这批 40 块样本的结论是：<strong>没有观察到地址投毒</strong>。这句话不等于&quot;投毒很少&quot;，只能说&quot;这段时间、这个样本里没抓到&quot;。要谈比例，样本得扩到几千块。</p>
+<p>---</p>
+<h2>六、能立刻做的四件事</h2>
+<p>1. 今晚花三分钟，把钱包里&quot;无限额 + 不认识合约&quot;的授权撤掉，优先 USDT/USDC/WETH。</p>
+<p>2. 以后看到 Approve 页面，找 &quot;Edit limit&quot; / &quot;Custom&quot; 之类的入口，手写额度而不是接受默认。</p>
+<p>3. 分钱包：日常一个、囤币一个。哪怕麻烦一点，也比事后追查省事。</p>
+<p>4. 记住一个反直觉的点：<strong>真正危险的不是大平台，是你三个月没打开过的小网站。</strong> 大平台的合约天天被审计和盯着，小网站跑路前只要一次 approve 就够。</p>
+<p>---</p>
+<h2>附：方法与可复现性</h2>
+<ul>
+<li>数据源：以太坊公共 RPC 直连，`eth_getLogs`，区块 26592643–26592682。</li>
+<li>代币：USDT / USDC / DAI / WETH / WBTC；事件：`Approval`、`Transfer`。</li>
+<li>样本：12,574 条日志，3.08 MB；脚本与原始数据在本地 `crypto-lab`。</li>
+<li>口径说明：所有比例都是&quot;这段样本内&quot;的比例，不代表全网；投毒结论只对这批样本成立。</li>
+<li>无限额判定：`value == 2^256-1`；准无限额 `value ≥ 1e30`（统计上只多 1 笔）。</li>
+</ul>
+<p>写这篇的原因很简单：这三个数字不复杂，但很少有人在点确认之前看过它们。</p>
+<p class="lead">下一次点 Approve 的时候，多看一眼那个数字。</p>
+<footer>数据：以太坊公共 RPC，区块 26592643–26592682，USDT/USDC/DAI/WETH/WBTC 的 Approval 与 Transfer 事件。<br>
+所有比例仅代表该样本，不代表全网。</footer>
+</main></body></html>
